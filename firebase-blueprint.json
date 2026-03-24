@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email", "description": "User email address" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoURL": { "type": "string", "description": "User profile photo URL" },
+        "role": { "type": "string", "enum": ["client", "expert", "admin"], "description": "User role" },
+        "bio": { "type": "string", "description": "Expert bio" },
+        "expertise": { "type": "array", "items": { "type": "string" }, "description": "Expert skills" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Account creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Talent": {
+      "title": "Talent",
+      "description": "Expert talent listing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique talent ID" },
+        "authorUid": { "type": "string", "description": "UID of the expert who owns this listing" },
+        "name": { "type": "string", "description": "Expert name" },
+        "category": { "type": "string", "description": "Talent category" },
+        "title": { "type": "string", "description": "Listing title" },
+        "description": { "type": "string", "description": "Detailed description" },
+        "pricePerMinute": { "type": "number", "description": "Price in KRW per minute" },
+        "rating": { "type": "number", "description": "Average rating" },
+        "reviewCount": { "type": "number", "description": "Number of reviews" },
+        "imageUrl": { "type": "string", "description": "Listing cover image URL" },
+        "isVerified": { "type": "boolean", "description": "Whether the expert is verified" },
+        "onlineStatus": { "type": "string", "enum": ["online", "offline", "busy"], "description": "Current availability" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["authorUid", "name", "category", "title", "pricePerMinute"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Talent booking record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique booking ID" },
+        "talentId": { "type": "string", "description": "ID of the booked talent" },
+        "userId": { "type": "string", "description": "UID of the client who booked" },
+        "expertUid": { "type": "string", "description": "UID of the expert being booked" },
+        "duration": { "type": "number", "description": "Booking duration in minutes" },
+        "totalPrice": { "type": "number", "description": "Total price in KRW" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"], "description": "Booking status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Booking creation timestamp" },
+        "talentTitle": { "type": "string", "description": "Denormalized talent title" },
+        "expertName": { "type": "string", "description": "Denormalized expert name" },
+        "clientName": { "type": "string", "description": "Denormalized client name" }
+      },
+      "required": ["id", "talentId", "userId", "expertUid", "duration", "totalPrice", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/talents/{talentId}": {
+      "schema": "Talent",
+      "description": "Talent listings"
+    },
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Booking records"
+    }
+  }
+}

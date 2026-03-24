@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid}
+    // Fields:
+    //   - uid: string (required) - Firebase Auth UID
+    //   - email: string (required) - User email
+    //   - displayName: string (optional) - User display name
+    //   - photoURL: string (optional) - User photo URL
+    //   - role: string (required, enum: ['client', 'expert', 'admin']) - User role
+    //   - bio: string (optional) - Expert bio
+    //   - expertise: list (optional) - Expert skills
+    //   - createdAt: timestamp (optional) - Account creation time
+    //   - updatedAt: timestamp (optional) - Last update time
+    //
+    // Collection: talents
+    // Document ID: {talentId}
+    // Fields:
+    //   - id: string (optional) - Unique talent ID (if setDoc used)
+    //   - authorUid: string (required) - UID of the expert
+    //   - name: string (required) - Expert name
+    //   - category: string (required) - Talent category
+    //   - title: string (required) - Listing title
+    //   - description: string (optional) - Detailed description
+    //   - pricePerMinute: number (required) - Price in KRW
+    //   - rating: number (optional) - Average rating
+    //   - reviewCount: number (optional) - Number of reviews
+    //   - imageUrl: string (optional) - Listing cover image URL
+    //   - isVerified: bool (optional) - Whether the expert is verified
+    //   - onlineStatus: string (optional, enum: ['online', 'offline', 'busy']) - Current availability
+    //   - createdAt: timestamp (optional) - Creation time
+    //
+    // Collection: bookings
+    // Document ID: {bookingId}
+    // Fields:
+    //   - id: string (required) - Unique booking ID
+    //   - talentId: string (required) - ID of the booked talent
+    //   - userId: string (required) - UID of the client
+    //   - expertUid: string (required) - UID of the expert
+    //   - duration: number (required) - Booking duration in minutes
+    //   - totalPrice: number (required) - Total price in KRW
+    //   - status: string (required, enum: ['pending', 'confirmed', 'completed', 'cancelled']) - Booking status
+    //   - createdAt: timestamp (required) - Booking creation time
+    //   - talentTitle: string (optional) - Denormalized talent title
+    //   - expertName: string (optional) - Denormalized expert name
+    //   - clientName: string (optional) - Denormalized client name
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "misonara.GGam@gmail.com" && request.auth.token.email_verified == true)); // Default admin
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isPositive(val) {
+      return val is number && val > 0;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['uid', 'email', 'role']) &&
+             hasOnlyAllowedFields(['uid', 'email', 'displayName', 'photoURL', 'role', 'bio', 'expertise', 'createdAt', 'updatedAt']) &&
+             data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             data.role in ['client', 'expert', 'admin'] &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidTalent(data) {
+      return hasRequiredFields(['authorUid', 'name', 'category', 'title', 'pricePerMinute']) &&
+             hasOnlyAllowedFields(['id', 'authorUid', 'name', 'category', 'title', 'description', 'pricePerMinute', 'rating', 'reviewCount', 'imageUrl', 'isVerified', 'onlineStatus', 'createdAt']) &&
+             (data.authorUid == request.auth.uid || data.authorUid == 'system') &&
+             isPositive(data.pricePerMinute) &&
+             data.title.size() < 200 &&
+             (!('onlineStatus' in data) || data.onlineStatus in ['online', 'offline', 'busy']) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidBooking(data) {
+      return hasRequiredFields(['id', 'talentId', 'userId', 'expertUid', 'duration', 'totalPrice', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields(['id', 'talentId', 'userId', 'expertUid', 'duration', 'totalPrice', 'status', 'createdAt', 'talentTitle', 'expertName', 'clientName']) &&
+             data.userId == request.auth.uid &&
+             isPositive(data.duration) &&
+             data.totalPrice is number && data.totalPrice >= 0 &&
+             data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{uid} {
+      // Users can only read their own profile (PII protection)
+      allow read: if isOwner(uid) || isAdmin();
+      
+      // Users can create their own profile, but only as 'client' or 'expert' unless admin
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && 
+                      (isOwner(uid) && (request.resource.data.role in ['client', 'expert']) || isAdmin());
+      
+      // Users can update their own profile, but cannot change their role unless admin or upgrading to expert
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && 
+                      (isOwner(uid) && (request.resource.data.role == resource.data.role || (resource.data.role == 'client' && request.resource.data.role == 'expert')) || isAdmin());
+      
+      allow delete: if isAdmin();
+    }
+
+    match /talents/{talentId} {
+      // Talents are publicly readable (for browsing)
+      allow read: if true;
+      
+      // Only experts can create talent listings, or anyone can create 'system' talents (for initial seeding)
+      allow create: if isAuthenticated() && isValidTalent(request.resource.data) && 
+                      (request.resource.data.authorUid == 'system' || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'expert' || isAdmin());
+      
+      // Only the author or admin can update
+      allow update: if isAuthenticated() && isValidTalent(request.resource.data) && 
+                      (isOwner(resource.data.authorUid) || isAdmin());
+      
+      allow delete: if isAuthenticated() && (isOwner(resource.data.authorUid) || isAdmin());
+    }
+
+    match /bookings/{bookingId} {
+      // Clients can read their own bookings, experts can read bookings for their talents
+      allow read: if isAuthenticated() && (isOwner(resource.data.userId) || isOwner(resource.data.expertUid) || isAdmin());
+      
+      // Clients can create bookings
+      allow create: if isAuthenticated() && isValidBooking(request.resource.data) && 
+                      (isOwner(request.resource.data.userId) || isAdmin());
+      
+      // Clients can cancel, experts can confirm/complete
+      allow update: if isAuthenticated() && isValidBooking(request.resource.data) && 
+                      (isOwner(resource.data.userId) || isOwner(resource.data.expertUid) || isAdmin());
+      
+      allow delete: if isAdmin();
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
